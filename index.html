@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="vi"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Cây Xu – né sét</title>
+<meta name="claude:search" content="Game trên điện thoại: đặt xu ảo vào một cái cây 2D, hệ số nhân tăng dần, bấm dừng trước khi sét đánh. Kiểu trò chơi crash.">
+<style>
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);--bg:#dceee8;--card:#fff;--ink:#173b35;--go:#1f7a4d;--stop:#c9621a}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#10242a;--card:#1b353b;--ink:#e5f3ee}}
+*{box-sizing:inherit}html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:16px system-ui,sans-serif}
+main{height:100%;max-width:430px;margin:auto;display:flex;flex-direction:column;gap:10px;padding:12px}
+.top{display:flex;justify-content:space-between;font-weight:700}
+#mult{font-size:56px;font-weight:800;text-align:center;font-variant-numeric:tabular-nums}
+#msg{text-align:center;min-height:2.6em}
+svg{flex:1;min-height:0;width:100%}
+.card{background:var(--card);border-radius:18px;padding:12px;display:grid;gap:8px}
+.row{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+input,button{font:inherit;border-radius:12px;border:1px solid #8aa;padding:10px;background:var(--card);color:var(--ink)}
+#act{border:0;background:var(--go);color:#fff;font-size:20px;font-weight:800;padding:16px}
+#act.stop{background:var(--stop)}button:disabled{opacity:.5}
+#bolt{opacity:0}.dead #bolt{opacity:1}.dead #leaf{fill:#8a7350}
+#tree{transform-origin:150px 290px}
+.dead #tree{filter:sepia(1) brightness(.8)}
+.ghost #tree,.ghost #bolt{opacity:.35}.ghost.dead #bolt{opacity:.35}
+.ov{position:fixed;inset:0;background:var(--bg);display:flex;flex-direction:column;justify-content:center;gap:12px;padding:24px;overflow:auto}
+.ov[hidden]{display:none}ol{margin:0;padding-left:28px;line-height:2;overflow-wrap:anywhere}
+</style></head><body>
+<main>
+<div class="top"><span id="who">Cây Xu</span><button id="open" hidden>Xếp hạng</button><span><button id="plus" aria-label="Nạp xu">+</button> <span id="bal"></span></span></div>
+<button id="boost" style="align-self:flex-end">Tăng cường</button>
+<div id="mult">0,00×</div>
+<div id="msg">Đặt xu rồi bấm Trồng cây.</div>
+<svg id="scene" viewBox="0 0 300 300" aria-label="Cây">
+<g id="tree"><path d="M138 290L144 170H156L162 290Z" fill="#7a4f2b"/>
+<g id="leaf" fill="#35a56a"><circle cx="150" cy="120" r="65"/><circle cx="100" cy="160" r="45"/><circle cx="200" cy="160" r="45"/></g><g id="deco"></g></g><text id="stage" x="150" y="18" text-anchor="middle" fill="currentColor" font-weight="800"></text>
+<path id="bolt" d="M185 0L125 120H160L130 215L215 85H175L215 0Z" fill="#ffd21f" stroke="#b37800"/>
+<rect y="288" width="300" height="12" fill="#6b8f4e"/>
+</svg>
+<div class="card">
+<input id="bet" type="number" inputmode="numeric" min="1" value="1000" aria-label="Số xu đặt">
+<div class="row"><button data-v="100">100</button><button data-v="500">500</button><button data-v="1000">1.000</button><button data-v="all">Tất cả</button></div>
+<button id="act">Trồng cây</button>
+<button id="refill" hidden>Hết xu: nhận lại 10.000 xu</button>
+</div>
+</main>
+<div class="ov" id="login" hidden><h2>Bạn tên gì?</h2><input id="name" maxlength="20" placeholder="Tên hiển thị" aria-label="Tên hiển thị"><button id="ok">Vào chơi</button></div>
+<div class="ov" id="shop" hidden><h2 style="text-align:center">Nạp xu</h2><div class="row" style="grid-template-columns:repeat(3,1fr)"><button data-add="2000">2.000</button><button data-add="5000">5.000</button><button data-add="10000">10.000</button><button data-add="20000">20.000</button><button data-add="50000">50.000</button><button data-add="100000">100.000</button></div><button id="shut">Đóng</button></div>
+<div class="ov" id="charm" hidden><h2 style="text-align:center">Tăng cường</h2><div id="winxu" style="text-align:center"></div>
+<div class="row" style="grid-template-columns:repeat(3,1fr)"><button data-buff="1">Cơ bản<br>100k</button><button data-buff="2">Nâng cao<br>500k</button><button data-buff="3">Cao cấp<br>1m</button></div><button id="shut2">Đóng</button>
+<small style="text-align:center">Bùa chỉ giúp tăng tỉ lệ được nhân hệ số cao, không đảm bảo 100% cây sẽ không bị sét đánh lúc vừa bắt đầu. Bùa không cộng dồn và chỉ tính duy nhất lượt tiếp theo bạn đặt.</small></div>
+<div class="ov" id="board" hidden><h2>Top nhiều xu nhất</h2><div id="note">Đang tải…</div><ol id="list"></ol><button id="close">Quay lại game</button></div>
+<script>
+const $=i=>document.getElementById(i),fmt=n=>n.toLocaleString('vi-VN');
+let bal=10000,run=false,t0,bet,crash;
+try{const s=localStorage.getItem('xu');if(s!==null&&+s>=0)bal=+s}catch(e){}
+function show(){$('bal').textContent=fmt(bal)+' xu';$('refill').hidden=run||bal>0;try{localStorage.setItem('xu',bal)}catch(e){}}
+function mult(){const t=(performance.now()-t0)/1000,k=.15;return Math.floor(100*Math.expm1(k*t)/Math.expm1(5*k))/100}
+function point(){const [a,p]=[[.9,1.1],[.95,.8],[.97,.65],[.99,.5]][buff.on];buff.on=0;saveBuff();
+const u=1-Math.random();return u>a?(1-u)/(1-a):Math.pow(a/u,1/p)}
+function draw(m){$('mult').textContent=m.toLocaleString('vi-VN',{minimumFractionDigits:2,maximumFractionDigits:2})+'×';
+$('tree').style.transform=`scale(${.25+.85*(1-Math.exp(-m/2))})`;evolve(m)}
+const MARKS=[5,10,25,50,100,250,500,1000];let level=-1;
+function evolve(m){const n=MARKS.filter(x=>m>=x).length;if(n===level)return;level=n;
+$('leaf').setAttribute('fill',['#35a56a','#1f9e8a','#2e8b3d','#d9639a','#e0a21a','#19b5d8','#7b5be0','#d83b5c','#ffc400'][n]);
+const dots=(pts,f)=>pts.map(p=>f(p[0],p[1])).join(''),star=(c,s)=>(x,y)=>`<path transform="translate(${x} ${y}) scale(${s})" d="M0-10L3-3L10 0L3 3L0 10L-3 3L-10 0L-3-3Z" fill="${c}"/>`;
+const parts=[
+`<g fill="#6fd08f"><circle cx="75" cy="125" r="30"/><circle cx="225" cy="125" r="30"/><circle cx="150" cy="70" r="35"/></g>`,
+dots([[110,110],[185,100],[95,170],[205,165],[150,140]],(x,y)=>`<circle cx="${x}" cy="${y}" r="9" fill="#e8402c"/>`),
+dots([[130,75],[75,120],[225,125],[165,175],[120,155]],star('#ffd1e8',1.2)),
+`<path d="M144 270Q90 265 70 288M156 270Q210 265 230 288" stroke="#c98a1b" stroke-width="10" fill="none"/>`,
+`<circle cx="150" cy="135" r="105" fill="none" stroke="#ffe45c" stroke-width="6" stroke-dasharray="14 9"/>`,
+dots([[55,190],[245,190],[60,80],[240,80]],(x,y)=>`<path d="M${x} ${y-18}l12 18-12 18-12-18Z" fill="#8ff3ff" stroke="#1583a0"/>`),
+dots([[40,135],[260,135],[95,45],[205,45]],star('#fff3a0',1.8)),
+`<path d="M115 65L108 30L132 48L150 22L168 48L192 30L185 65Z" fill="#ffd21f" stroke="#a06a00" stroke-width="3"/>`];
+$('deco').innerHTML=parts.slice(0,n).join('');
+$('stage').textContent=n?['Cây xum xuê','Cây sai quả','Cây nở hoa','Cây rễ vàng','Cây hào quang','Cây pha lê','Cây tinh tú','Cây vương giả'][n-1]+' · x'+MARKS[n-1]:''}
+function end(text){run=false;queueMicrotask(sync);$('msg').textContent=text;$('act').textContent='Trồng cây';$('act').className='';show()}
+function check(){if(!run)return false;const m=mult();
+if(m>=crash){draw(Math.floor(crash*100)/100);$('scene').classList.add('dead');end('⚡ Sét đánh! Bạn mất '+fmt(bet)+' xu.');return false}
+draw(m);return true}
+function loop(){if(check())requestAnimationFrame(loop)}
+$('act').onclick=()=>{
+if(run){if(!check())return;const m=mult(),win=Math.floor(bet*m);bal+=win;if(win>bet){buff.w+=win-bet;saveBuff()}const note=`Đã dừng ở ${fmt(m)}×, nhận ${fmt(win)} xu.`;end(note);$('scene').classList.add('ghost');
+const start=t0;(function grow(){if(run||t0!==start)return;const x=mult();
+if(x>=crash){const top=Math.floor(crash*100)/100;draw(top);$('scene').classList.add('dead');$('msg').textContent=note+(top>m?` Cây còn lớn tới ${fmt(top)}×!`:' Vừa kịp lúc!');return}
+draw(x);requestAnimationFrame(grow)})();return}
+const v=Math.floor(+$('bet').value);
+if(!(v>0)||v>bal){$('msg').textContent='Nhập số xu từ 1 đến '+fmt(bal)+'.';return}
+bet=v;bal-=v;run=true;crash=point();t0=performance.now();$('scene').classList.remove('dead','ghost');
+$('msg').textContent='Đang đặt '+fmt(v)+' xu. Dừng trước khi sét đánh!';$('act').textContent='Dừng & nhận xu';$('act').className='stop';show();loop()};
+document.querySelectorAll('[data-v]').forEach(b=>b.onclick=()=>{if(!run)$('bet').value=b.dataset.v==='all'?bal:b.dataset.v});
+let used=[];try{const a=JSON.parse(localStorage.getItem('goi'));if(Array.isArray(a))used=a}catch(e){}
+function packs(){document.querySelectorAll('[data-add]').forEach(b=>b.disabled=used.includes(b.dataset.add));try{localStorage.setItem('goi',JSON.stringify(used))}catch(e){}}
+packs();
+$('refill').onclick=()=>{bal=10000;used=[];packs();show();sync()};
+const PRICE=[0,100000,500000,1000000],NAMES=['','cơ bản','nâng cao','cao cấp'];
+let buff={w:0,on:0};try{const b=JSON.parse(localStorage.getItem('bua'));if(b&&b.w>=0&&PRICE[b.on]!==undefined)buff=b}catch(e){}
+function saveBuff(){try{localStorage.setItem('bua',JSON.stringify(buff))}catch(e){}
+$('winxu').textContent='Xu thắng: '+fmt(buff.w)+(buff.on?' · Đang có bùa '+NAMES[buff.on]+' cho lượt tới':'');
+$('boost').textContent='Tăng cường'+(buff.on?' ✨':'');
+document.querySelectorAll('[data-buff]').forEach(x=>x.disabled=buff.on>0||buff.w<PRICE[x.dataset.buff])}
+saveBuff();
+$('boost').onclick=()=>$('charm').hidden=false;$('shut2').onclick=()=>$('charm').hidden=true;
+document.querySelectorAll('[data-buff]').forEach(x=>x.onclick=()=>{const i=Number(x.dataset.buff);if(buff.on||buff.w<PRICE[i])return;buff.w-=PRICE[i];buff.on=i;saveBuff();$('charm').hidden=true});
+$('plus').onclick=()=>$('shop').hidden=false;$('shut').onclick=()=>$('shop').hidden=true;
+document.querySelectorAll('[data-add]').forEach(b=>b.onclick=()=>{if(used.includes(b.dataset.add))return;used.push(b.dataset.add);packs();bal+=Number(b.dataset.add);show();sync();$('shop').hidden=true});
+show();draw(0);
+let nick='',ref=null,writing=Promise.resolve();
+try{nick=localStorage.getItem('ten')||''}catch(e){}
+function sync(){if(!ref||!nick||run)return;const d={name:nick,bal};
+writing=writing.then(()=>ref.set(d)).catch(()=>{$('note').textContent='Chưa lưu được điểm của bạn lên bảng.'})}
+function named(){$('who').textContent=nick;$('login').hidden=true;sync()}
+if(nick)named();else $('login').hidden=false;
+$('ok').onclick=()=>{const v=$('name').value.trim();if(!v)return;nick=v;try{localStorage.setItem('ten',v)}catch(e){}named()};
+$('open').onclick=()=>$('board').hidden=false;$('close').onclick=()=>$('board').hidden=true;
+(async()=>{const off=()=>$('note').textContent='Không dùng được bảng xếp hạng. Hãy đăng nhập và mở lại.';
+try{const db=await window.claude?.use('db'),user=await window.claude?.use('user');if(!db||!user)return off();
+ref=db.doc('scores/'+await user.id());sync();
+db.collection('scores').orderBy('bal','desc').limit(10).onSnapshot(q=>{$('note').textContent=q.docs.length?'':'Chưa có ai trên bảng.';
+$('list').replaceChildren(...q.docs.map(x=>{const d=x.data(),li=document.createElement('li');li.textContent=String(d.name).slice(0,20)+': '+fmt(Number(d.bal)||0)+' xu';return li}))},off)}catch(e){off()}})();
+</script>
+</body></html>
